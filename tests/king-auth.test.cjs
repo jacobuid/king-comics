@@ -13,19 +13,37 @@ test('requires a trusted origin and bearer credential before accessing storage',
   assert.equal((await handler({ headers: {}, rawPath: '/profiles' })).statusCode, 401)
 })
 
-test('verifies centrally and fails closed for revoked sessions and service failures', async () => {
-  const event = { headers: { origin: 'https://jacobuid.github.io', authorization: 'Bearer secret' } }
-  const owner = await _test.authenticatedOwner(event, async (url, options) => {
-    assert.equal(url, 'https://kingauth.app/api/browser/get-session')
-    assert.equal(options.headers.Origin, event.headers.origin)
-    assert.equal(options.headers.Authorization, event.headers.authorization)
-    assert.equal(options.redirect, 'manual')
-    return { ok: true, json: async () => ({ user: { id: 'owner-a' } }) }
-  })
-  assert.equal(owner, 'owner-a')
-  assert.equal(await _test.authenticatedOwner(event, async () => ({ status: 401 })), null)
-  await assert.rejects(_test.authenticatedOwner(event, async () => ({ status: 503 })))
-  assert.equal(await _test.authenticatedOwner(event, async () => ({ ok: true, json: async () => ({ user: { id: '../escape' } }) })), null)
+test('verifies signed passes with cached keys and rejects expired or wrong-origin credentials', async () => {
+  const { generateKeyPair, exportJWK, SignJWT } = await import('jose')
+  const { privateKey, publicKey } = await generateKeyPair('EdDSA', { extractable: true })
+  const key = { ...await exportJWK(publicKey), kid: 'comics-test', alg: 'EdDSA', use: 'sig' }
+  const origin = 'https://jacobuid.github.io'
+  const now = Math.floor(Date.now() / 1000)
+  const sign = (overrides = {}) => new SignJWT({
+    iss: 'https://kingauth.app/api/browser', aud: origin, sub: 'owner-a', sid: 's1',
+    iat: now, exp: now + 1800, kind: 'king-auth-access',
+    user: { id: 'owner-a', emailVerified: true },
+    session: { id: 's1', createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 86400000).toISOString() }, ...overrides,
+  }).setProtectedHeader({ alg: 'EdDSA', kid: 'comics-test' }).sign(privateKey)
+  const event = value => ({ headers: { origin, authorization: 'Bearer ' + value } })
+  let calls = 0
+  const send = async (url, options) => {
+    assert.ok(String(url).endsWith('/jwks'))
+    assert.equal(new Headers(options.headers).get('Origin'), origin)
+    calls++
+    return Response.json({ keys: [key] })
+  }
+  const valid = await sign()
+  assert.equal(await _test.authenticatedOwner(event(valid), send), 'owner-a')
+  assert.equal(await _test.authenticatedOwner(event(valid), send), 'owner-a')
+  assert.equal(calls, 1)
+  for (const value of ['opaque-credential', await sign({ aud: 'https://wrong.example' }),
+    await sign({ iat: now - 3600, exp: now - 1800 }),
+    await sign({ user: { id: 'owner-a', emailVerified: false } })]) {
+    assert.equal(await _test.authenticatedOwner(event(value), send), null)
+  }
+  await assert.rejects(_test.authenticatedOwner(event(valid), async () => new Response(null, { status: 503 })))
 })
 
 test('each account owns multiple profiles and cannot read, list, modify, rename or delete another account profiles', async () => {

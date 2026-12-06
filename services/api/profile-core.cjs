@@ -2,22 +2,29 @@ const { createHash, timingSafeEqual } = require('node:crypto')
 
 const bucket = 'king-comics-profiles'
 
-// Match the SDK verifier protocol without packaging dependencies into inline Lambda code.
+// Cache signature verifiers per origin and transport; never forward account credentials.
+const { createKingAuthVerifier } = require('@jacobuid/king-auth/verifier')
+const verifierCaches = new WeakMap()
 async function authenticatedOwner(event, send = fetch) {
   const origin = event.headers?.origin
-  const allowed = (process.env.AUTH_ALLOWED_ORIGINS ?? 'https://jacobuid.github.io,http://localhost:5173,http://localhost:4173').split(',')
+  const allowed = (process.env.AUTH_ALLOWED_ORIGINS ?? 'https://jacobuid.github.io,http://localhost:5173,http://localhost:4173,http://127.0.0.1:5175').split(',')
   const authorization = event.headers?.authorization
   if (!allowed.includes(origin) || !/^Bearer [^\s]+$/i.test(authorization ?? '')) return null
-  const result = await send('https://kingauth.app/api/browser/get-session', {
+  let cache = verifierCaches.get(send)
+  if (!cache) { cache = new Map(); verifierCaches.set(send, cache) }
+  let verifier = cache.get(origin)
+  if (!verifier) {
+    const site = new URL(origin)
+    verifier = createKingAuthVerifier({ origin, verification: 'access-pass', fetch: send,
+      allowLocalhost: site.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(site.hostname) })
+    cache.set(origin, verifier)
+  }
+  const request = new Request('https://king-comics.invalid/profiles', {
     headers: { Origin: origin, Authorization: authorization },
-    redirect: 'manual',
-    signal: AbortSignal.timeout(5000),
   })
-  if (result.status === 401) return null
-  if (!result.ok) throw new Error('Authentication service unavailable')
-  const session = await result.json()
+  const session = await verifier.getSession(request)
   const id = session?.user?.id
-  return typeof id === 'string' && /^[a-zA-Z0-9-]{1,128}$/.test(id) ? id : null
+  return session?.user?.emailVerified && typeof id === 'string' && /^[a-zA-Z0-9-]{1,128}$/.test(id) ? id : null
 }
 
 function ownerClient(client, ownerId) {

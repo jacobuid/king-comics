@@ -1,9 +1,9 @@
 let ownerId = null
 let tokenGetter = () => null
 
-export function setAuthOwner(id, getToken = () => null) {
+export function setAuthOwner(id, getAccessToken = () => null) {
   ownerId = id
-  tokenGetter = getToken
+  tokenGetter = getAccessToken
 }
 
 export function getAuthOwner() {

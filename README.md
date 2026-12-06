@@ -72,3 +72,23 @@ CloudFront distribution, Lambda sync stack, and old Lambda logs were deleted
 with explicit approval. Local migration backups and verification reports remain.
 
 `migrate-assets-b2.mjs` verifies local source files against AWS ETags, downloads authoritative copies if necessary, and verifies B2 SHA-1 and size for each object. Reports and source backups are under ignored `.archive-backups/b2-migration/`. `migrate-profiles-d1.mjs` preserves IDs, rename markers, and newer progress. `bridge-legacy-sync.mjs` forwards old clients to Cloudflare during cutover. `backup-profiles-aws.mjs` reads only the legacy source. Original AWS infrastructure files are retained as migration/rollback references and are not used by deployment workflows.
+
+## Remembered sign-in and API authentication
+
+The King Auth sign-in form offers remembered sessions for up to three years.
+The SDK owns browser credential storage. Apps check the session at startup, not
+on every focus event. Normal API calls obtain cached short-lived access passes
+with `getAccessToken()`; the SDK renews them on demand without resubmitting a
+password. API backends verify signatures locally and reuse their signing-key caches.
+Explicit password-confirmation flows remain centrally verified.
+
+Access passes last at most 30 minutes and never outlive the remembered session.
+Revocation may therefore take up to 30 minutes to reach an API. Logout clears the
+current browser credential; expiry, revocation, or cleared browser storage can
+require another sign-in. Renewal does not extend the fixed three-year deadline.
+Keep frontend and backend token modes aligned when deploying. No opaque-session
+fallback is allowed for normal API requests.
+
+Current GitHub Pages / workers.dev URLs retain SDK-managed browser storage.
+Moving long-term credentials to HttpOnly cookies requires a same-site hosting
+change and is not part of this rollout.

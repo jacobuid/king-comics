@@ -59,7 +59,7 @@ function emitStatus(status, message = '') {
 async function request(method, credentials, progress, options = {}) {
   if (!apiUrl) throw new Error('Profile sync has not been configured yet.')
   const owner = getAuthOwner()
-  const token = getAuthToken()
+  const token = await getAuthToken()
   if (!owner || !token) throw new Error('Sign in to sync your profiles.')
 
   const headers = method === 'DELETE'

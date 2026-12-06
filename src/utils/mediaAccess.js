@@ -1,9 +1,9 @@
 import { setMediaBaseUrl } from './assetPath.js'
 
 const apiUrl = (import.meta.env.VITE_MEDIA_API_URL ?? '').replace(/\/+$/, '')
-export async function refreshMediaAccess(getToken) {
+export async function refreshMediaAccess(getAccessToken) {
   if (!apiUrl) return
-  const token = getToken()
+  const token = await getAccessToken()
   if (!token) throw new Error('Sign in to open your library.')
   const response = await fetch(`${apiUrl}/media-session`, {
     method: 'POST', headers: { Authorization: `Bearer ${token}` }, credentials: 'omit', cache: 'no-store',

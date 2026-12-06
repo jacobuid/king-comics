@@ -6,16 +6,16 @@ import { sitePath } from '../utils/sitePath.js'
 import { clearMediaAccess, refreshMediaAccess } from '../utils/mediaAccess.js'
 
 function ReaderAccount({ children, userId }) {
-  const { getToken } = useAuth()
+  const { getAccessToken } = useAuth()
   const [ready, setReady] = useState(false)
   const [mediaError, setMediaError] = useState('')
 
   useEffect(() => {
-    setAuthOwner(userId, getToken)
+    setAuthOwner(userId, getAccessToken)
     let active = true
     async function openLibrary() {
       try {
-        await refreshMediaAccess(getToken)
+        await refreshMediaAccess(getAccessToken)
         if (active) { setMediaError(''); setReady(true) }
       } catch (error) { if (active) { setReady(false); setMediaError(error.message) } }
     }
@@ -30,7 +30,7 @@ function ReaderAccount({ children, userId }) {
       setAuthOwner(null)
       clearMediaAccess()
     }
-  }, [userId])
+  }, [userId, getAccessToken])
 
   if (mediaError) return <main><p class="error" role="alert">{mediaError}</p><button type="button" onClick={() => window.location.reload()}>Try again</button></main>
   return ready ? children : <p class="status" role="status">Opening your profiles…</p>
@@ -88,5 +88,5 @@ function Gate({ children }) {
 }
 
 export default function KingAuthGate({ children }) {
-  return <AuthProvider appName="King Comics" appPath={sitePath('/')}><Gate>{children}</Gate></AuthProvider>
+  return <AuthProvider sessionCheck="startup" appName="King Comics" appPath={sitePath('/')}><Gate>{children}</Gate></AuthProvider>
 }
